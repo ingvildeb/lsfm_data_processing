@@ -33,6 +33,7 @@ class DownstreamPlan:
 
 def downstream_files(
     layout: CanonicalLayout, subject_id: str, populations: tuple[tuple[str, str], ...],
+    *, scope: str = "objects",
 ) -> tuple[Path, ...]:
     """Resolve existing files, including partial sets, for these populations only."""
     stem = canonical_subject_stem(subject_id) + "_"
@@ -43,11 +44,15 @@ def downstream_files(
             layout.voxel_map_dir(population, lane),
             layout.colocalization_dir(population, lane),
         )
+        if scope == "quantification":
+            directories = (layout.raw_quantification_dir(population, lane).parent / "qc_screened",)
+        elif scope != "objects":
+            raise ValueError(f"unknown downstream scope: {scope}")
         for directory in directories:
             if directory.is_dir():
                 for path in directory.rglob("*"):
                     if path.is_file() and any(
-                        part.startswith(stem) for part in path.relative_to(directory).parts
+                        part.startswith((stem, "." + stem)) for part in path.relative_to(directory).parts
                     ):
                         _relative(layout.analysis_root, path)
                         files.add(path)
@@ -63,13 +68,18 @@ def plan_downstream(
     *, analysis_root: Path, subject_id: str, channel_id: str, lane: str,
     dependent_populations: tuple[tuple[str, str], ...],
     changing: bool, policy: DownstreamOutputPolicy,
+    scope: str = "objects",
 ) -> DownstreamPlan:
     layout = CanonicalLayout(analysis_root)
     journal = layout.channel_dir(channel_id, lane) / (
         f".{canonical_subject_stem(subject_id)}_downstream_archive.json"
     )
+    if scope == "quantification":
+        journal = layout.raw_quantification_dir(channel_id, lane) / journal.name
+    elif scope != "objects":
+        raise ValueError(f"unknown downstream scope: {scope}")
     populations = ((channel_id, lane), *dependent_populations)
-    existing = downstream_files(layout, subject_id, populations) if changing else ()
+    existing = downstream_files(layout, subject_id, populations, scope=scope) if changing else ()
     if not changing:
         if journal.exists():
             return DownstreamPlan(analysis_root, journal, conflicts=(journal,))
@@ -89,6 +99,8 @@ def plan_downstream(
             *(layout.voxel_map_dir(p, l) for p, l in populations),
             *(layout.colocalization_dir(p, l) for p, l in populations),
         )
+        if scope == "quantification":
+            allowed = tuple(layout.raw_quantification_dir(p, l).parent / "qc_screened" for p, l in populations)
         for source, destination in pairs:
             relative = _relative(analysis_root, source)
             archive_relative = _relative(analysis_root, destination)
@@ -97,7 +109,7 @@ def plan_downstream(
                 or len(archive_relative.parts) < 3
                 or archive_relative.parts[0] != "archived_runs"
                 or Path(*archive_relative.parts[2:]) != relative
-                or not any(part.startswith(canonical_subject_stem(subject_id) + "_")
+                or not any(part.startswith((canonical_subject_stem(subject_id) + "_", "." + canonical_subject_stem(subject_id) + "_"))
                            for part in relative.parts)
             ):
                 raise ValueError("archive inventory is outside the affected downstream scope")
@@ -110,7 +122,8 @@ def plan_downstream(
         if unexpected:
             raise ValueError(f"new downstream files appeared during archive recovery: {sorted(unexpected)}")
         return DownstreamPlan(analysis_root, journal, pairs, resuming=True)
-    archive = analysis_root / "archived_runs" / f"cell_objects_{uuid4().hex}"
+    prefix = "cell_quantification" if scope == "quantification" else "cell_objects"
+    archive = analysis_root / "archived_runs" / f"{prefix}_{uuid4().hex}"
     pairs = tuple((path, archive / _relative(analysis_root, path)) for path in existing)
     return DownstreamPlan(analysis_root, journal, pairs)
 

@@ -51,6 +51,14 @@ from .models import (
     WorkflowConfiguration,
 )
 from .paths import CanonicalLayout, canonical_subject_stem
+from .quantification_work_items import (
+    QuantificationPlan, QuantificationPlanItem, QuantificationWorkItem,
+    build_quantification_plan, resolve_quantification_work_item, summarize_quantification_plan,
+)
+from .quantification_execution import (
+    QuantificationExecutionSettings, QuantificationExecutionResult, QuantificationPlanExecutionError,
+    apply_quantification_plan, execute_quantification_plan_item,
+)
 from .work_items import (
     ChannelObjectPlan,
     ChannelObjectPlanItem,
@@ -62,6 +70,10 @@ from .work_items import (
 )
 
 __all__ = [
+    "QuantificationPlan", "QuantificationPlanItem", "QuantificationWorkItem",
+    "build_quantification_plan", "resolve_quantification_work_item", "summarize_quantification_plan",
+    "QuantificationExecutionSettings", "QuantificationExecutionResult", "QuantificationPlanExecutionError",
+    "apply_quantification_plan", "execute_quantification_plan_item",
     "ArtifactInspection",
     "ArtifactSet",
     "ArtifactState",

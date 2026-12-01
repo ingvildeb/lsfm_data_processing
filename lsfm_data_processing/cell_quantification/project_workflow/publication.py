@@ -73,7 +73,7 @@ def publish_artifact(
     for artifact in (destination, *affected):
         mark_in_progress(artifact)
     # The marker is authoritative even when an old sidecar remains present.
-    order = [0, *range(2, len(staged.paths)), 1]
+    order = [0] if len(staged.paths) == 1 else [0, *range(2, len(staged.paths)), 1]
     for index in order:
         os.replace(staged.paths[index], destination.paths[index])
     require_valid(destination)

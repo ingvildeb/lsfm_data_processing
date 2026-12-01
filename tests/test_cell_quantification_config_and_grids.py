@@ -74,9 +74,9 @@ def test_colocalization_rejects_unknown_channels() -> None:
         )
 
 
-def test_quantification_requires_hemispheres() -> None:
-    with pytest.raises(ValueError, match="hemispheres_required"):
-        QuantificationSettings(hemispheres_required=False)
+def test_quantification_supports_both_hemisphere_modes() -> None:
+    assert QuantificationSettings().hemispheres_required
+    assert not QuantificationSettings(hemispheres_required=False).hemispheres_required
 
 
 def test_routine_reference_maps_are_unmodulated_unit_counts() -> None:

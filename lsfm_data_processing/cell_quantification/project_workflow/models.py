@@ -106,6 +106,8 @@ class ColocalizationDefinition:
 
 @dataclass(frozen=True)
 class QuantificationSettings:
+    """Select a consistent report mode; false explicitly disables hemispheres."""
+
     annotation_name: str = "labels"
     hemisphere_name: str = "hemispheres"
     atlas_preset: str = "allen_ccfv3"
@@ -120,8 +122,6 @@ class QuantificationSettings:
         ):
             if not str(getattr(self, name)).strip():
                 raise ValueError(f"{name} must not be empty")
-        if not self.hemispheres_required:
-            raise ValueError("hemispheres_required must be true for this workflow")
 
 
 @dataclass(frozen=True)

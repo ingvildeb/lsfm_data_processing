@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.7.0] - 2026-12-01
+
+### Added
+
+- Shared workflow-03 work items, read-only planning/summaries, validation,
+  single-subject execution, and cohort application with aggregated failures.
+- Independent publication/reuse of raw atomic regional reports, assignment
+  diagnostics, subject-space count maps, and reference-space count maps.
+- Explicit hemisphere-aware and hemisphere-unaware operation. Glia requires
+  hemispheres; no project is silently downgraded when a required map is absent.
+- Default downstream protection and explicit recoverable archiving of screened
+  results when raw regional quantification is replaced.
+- Acceptance tests for exact grids, unaggregated labels, count reconciliation,
+  independent restart, interrupted publication, and no-lineage compatibility.
+
+### Changed
+
+- The cell-quantification extra pins SpatialSignal v0.2.2 for explicit
+  destination-grid overflow handling and reference-map loss accounting.
+- Workflow 03 consumes only objects and selected registration products, not
+  detections, masks, memberships, or detector records. Planning never scans
+  point rows or voxel arrays; apply deeply validates consumed inputs.
+- Shared publication supports the diagnostic PNG as a single-file artifact.
+- CI installs both the registration and cell-quantification extras so the
+  complete scientific acceptance suite is exercised.
+
+### Compatibility
+
+- Existing atomic CSVs and exact-grid maps remain reusable. Formal lineage,
+  new dataset IDs, and metadata migration are not required.
+- Biological screening, hierarchy aggregation, and cohort maps remain separate
+  operations. Workflow-01 behavior and scientific parameters are unchanged.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added

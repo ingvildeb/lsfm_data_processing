@@ -11,14 +11,25 @@ As of 2026-12-01, workflow 01 is shared in `lsfm_data_processing v0.6.0`.
 SpatialSignal `v0.2.1` supports optional identity fields. Glia's ALDH fresh
 extraction/deduplication and restart check succeeded for LJS032; existing
 IEB0099 ALDH and EH0038 Sytox outputs also validated for reuse.
-Workflow 03 still executes through Glia code.
+The v0.7.0 release adds the shared workflow-03 implementation used by the Glia
+adapter. Section 10 specifies its behavior; v0.6.0 does not include these APIs.
+Automated acceptance tests, installed-wheel validation, and Glia operator
+validation are complete. Tagged-package deployment and Glia pin synchronization
+follow publication of the matching releases.
+Workflow 03 requires SpatialSignal v0.2.2's target-grid boundary fix: strict
+native validation is retained, while finite overflow after remapping can be
+reported or omitted from a destination map with explicit accounting.
+The accompanying raw-report writer clears an inherited source identity without
+generating a new ID. Full identity writing/adoption and other deferred writers
+remain outside this workflow-03 slice.
 
 Version 0.6.0 implements the workflow-01 hardening described below: staged
 publication/recovery, explicit downstream protection/archiving, stronger
 validation, and exact mask-inventory consumption. Local and HPC Glia callers
 use the same shared execution operations. Installed-wheel and operator
-validation are complete. SpatialSignal identity writing and workflow-03
-extraction remain separate, deferred work.
+validation are complete for workflow 01. SpatialSignal identity writing remains
+deferred; workflow 03 is implemented in v0.7.0. See
+[the workflow-03 release handoff](cell_quantification_workflow03_v0.7.0.md).
 
 ## Ownership boundaries
 
@@ -71,7 +82,7 @@ explicit subject/population selection, and two separate output policies:
 2. `02_run_colocalization.py`: match channel populations and materialize
    colocalized objects where configured. Glia has no workflow-02 script.
 3. `03_quantify_populations.py`: write raw regional/hemisphere summaries,
-   technical quantification QC, subject maps, and reference maps.
+   a region-assignment diagnostic image, subject maps, and reference maps.
 4. `04_screen_quantification.py`: reserved for later biological screening.
 
 Glia ALDH starts from instance masks; Glia Sytox starts from an existing point
@@ -389,21 +400,249 @@ have been removed. Workflow 01 uses the typed channel-object planner; later
 workflow-03 extraction must reuse the artifact policies rather than introduce
 another planning layer.
 
-## 10. Later stages and exclusions
+## 10. Workflow 03: raw regional quantification and individual count maps
 
-Regional quantification requires transformed labels and hemispheres on the
-exact same subject grid. Hemisphere labels are `1 = left`, `2 = right`;
-any midline convention must be explicit. Hemisphere sources are generated
-and transformed by the registration workflow.
+This section defines the shared workflow-03 contract. SpatialSignal remains
+the owner of scientific quantification, the generic atomic report, spatial
+remapping, diagnostic rendering, and voxelization. `lsfm_data_processing`
+standardizes the workflow around those operations; it must not introduce a
+second regional-report format or independently reimplement their algorithms.
+Projects retain selection, population/atlas settings, and downstream analysis.
 
-Subject maps use the exact transformed-annotation grid. Reference maps use
-the exact declared reference/annotation grid and unmodulated counts with
-weight 1 per object.
+### Inputs and hemisphere modes
+
+- Consume a completed object Parquet/SpatialSignal-sidecar pair for a channel
+  or materialized population, plus the selected successful registration and
+  its transformed annotation. The object pair is the consumption boundary:
+  do not require original detections, membership/edge tables, masks, detector
+  inputs, or reconstructed extraction provenance for workflow 03.
+- Resolve registration products through the registration integration layer.
+  Workflow 03 never performs registration, creates hemisphere sources, or
+  backfills missing transformed segmentations.
+- SpatialSignal supports quantification with or without a hemisphere map.
+  When used, the hemisphere map must occupy the exact annotation grid and
+  every annotated voxel must carry `1 = left` or `2 = right`. An annotated
+  midline cannot silently remain unassigned; its convention must be explicit.
+- Shared configuration declares whether hemispheres are required. Glia
+  requires them. `hemispheres_required=False` explicitly selects an unaware
+  run; the runner does not auto-select a different mode based on available files.
+  An explicitly hemisphere-unaware run produces bilateral
+  measurements only, with no invented lateralized values. Missing required
+  hemispheres make a subject unavailable; an invalid supplied map blocks it
+  rather than silently falling back to a hemisphere-unaware result.
+- Reuse must match the requested hemisphere mode. A bilateral-only report
+  cannot satisfy a hemisphere-required run merely because lineage or
+  optional processing parameters are absent.
+
+### Atomic regional report
+
+Use SpatialSignal's `quantify_objects_by_region()` and standard output writer.
+The raw report has one row per non-background label present in the subject
+annotation, including labels with zero assigned objects. It is unaggregated:
+an anatomical parent label contains only its directly labelled voxels and
+objects, never its descendants implicitly. Ontology IDs, names, acronyms, and
+colors describe those rows; their addition does not aggregate measurements.
+Ontology nodes absent from the annotation do not acquire fabricated rows.
+
+For each reported region and each applicable scope (`bilateral`, and `left`
+and `right` when hemispheres are used), the standardized core metrics are:
+
+- `region_voxels`: number of directly labelled voxels in that scope;
+- `region_volume_mm3`: voxel count times the subject annotation voxel volume,
+  converted to mm3;
+- `object_count`: one count per assigned object, not per detection;
+- `object_density_per_mm3`: object count divided by that regional volume.
+
+Metric names use SpatialSignal's scope prefixes, such as
+`left_object_count` and `bilateral_region_volume_mm3`. Atlas-identification
+columns, core column names/order, units, and missing-value meanings are a
+SpatialSignal report contract, not project-specific CSV transformations.
+Supported morphology/detection statistics retain SpatialSignal's definitions
+and applicability rules; missing source attributes must not produce invented
+measurements or different project-specific meanings for the same column.
+
+A present region with positive volume and no objects has count/density zero.
+A scope with zero regional volume has count zero and undefined density, not
+zero density or infinity. For annotated regions, left plus right counts and
+volumes equal the bilateral measurements, allowing numerical volume tolerance.
+These equalities need not hold for background or out-of-grid special rows.
+
+The assigned-object table retains all source objects and their identifiers,
+with remapped coordinates and assignment status. Background and out-of-grid
+objects remain explicitly identifiable; their inclusion as special CSV rows
+follows the declared report settings and never changes the assigned table or
+which objects enter count maps. Out-of-grid density is undefined. Record the
+assigned/background/out-of-grid totals in the standard processing summary.
+
+No hierarchy roll-up, major-region grouping, biological exclusion, tissue-loss
+correction, contralateral estimation, or cohort aggregation occurs here.
+Such derived reports belong to separately named screening/analysis outputs.
+
+### Individual count maps
+
+- Subject maps use the exact transformed-annotation sampling grid, including
+  shape, orientation, voxel spacing, indexing, and physical affine.
+- Reference maps transform object coordinates through the selected
+  registration and voxelize them on the exact declared reference annotation
+  grid. The normalized template image may serve as its grid reference only
+  when those grids are verified to agree; a nominal resolution is not enough.
+- Each in-grid object contributes one count. Preserve objects inside the
+  image grid but outside annotated tissue. Do not apply an atlas mask,
+  smoothing, hemisphere mirroring, averaging, density normalization, or
+  Jacobian modulation. Report out-of-grid losses separately for each grid.
+- The map sum equals the number of objects whose transformed/remapped
+  coordinates sample inside that map's grid using SpatialSignal's sampling
+  rules. Subject/reference sums may differ because their fields of view differ.
+- Map generation uses all input objects, not just those represented by the
+  regional CSV or assigned to annotated tissue. Transform points, not a
+  previously voxelized count image, to construct the reference map.
+- Honor subject/reference-map enable settings in both plan and apply.
+  Disabled outputs are left untouched and do not determine run completion.
+  Transform points monolithically by default; chunking is an explicit
+  execution setting, not a different scientific map definition.
+
+### Artifact sets and dependencies
+
+Each output below has its own validation and publication boundary. Paths are
+the canonical ones in section 2; no project-specific report layout is added.
+
+| Artifact set | Required files | Direct scientific dependencies |
+| --- | --- | --- |
+| Raw regional quantification | Assigned-object Parquet, its SpatialSignal sidecar, atomic regional-summary CSV | Objects, subject annotation, hemisphere map when used, atlas/report settings |
+| Region-assignment diagnostic | Existing `<ID>_quantification_qc.png` | Raw assigned objects and subject annotation |
+| Subject count map | Count-map NIfTI and SpatialSignal sidecar | Objects and subject annotation grid |
+| Reference count map | Reference count-map NIfTI and SpatialSignal sidecar | Objects, selected registration transforms/source geometry, reference grid |
+
+The diagnostic is SpatialSignal's projection/slice-overlay image, including
+assignment/background/out-of-grid totals. It is not biological screening, a
+new regional CSV, or a pass/fail decision that changes scientific results.
+It can be regenerated from saved assignments without repeating quantification.
+
+Maps are parallel products of the object input, not descendants of the regional
+CSV. A hemisphere/report-setting change does not alone invalidate maps. A
+registration geometry change may affect regional assignments and both maps;
+a reference-transform-only change affects the reference map. Dependency checks
+must reflect the scientific inputs actually consumed, not just shared folders.
+
+### Plan-time validation
+
+Planning is read-only and records explicit actions for each enabled artifact:
+reuse, write, or rebuild. Apply consumes that plan rather than independently
+recomputing policy decisions. An execution-time incompatibility fails the item;
+it does not silently expand the plan or choose a replacement registration.
+
+- Resolve object/annotation/hemisphere/reference paths and required transform
+  files once. Check object sidecars and Parquet schemas/footers, small regional
+  CSV schemas/values, diagnostic PNG structure, NIfTI headers, representations,
+  available scientific settings, and applicable identities. Do not scan point rows, load label/map
+  voxel arrays, or transform coordinates merely to plan or reuse an output.
+- Check exact grids from headers/metadata and spatial compatibility with the
+  registered subject. Equal voxel spacing alone does not establish alignment.
+- Validate the complete raw three-file set, including required scoped columns,
+  region-ID uniqueness, count/volume/density coherence, and available footer/
+  summary totals. Check map sidecars against their NIfTI grids as well as the
+  requested grids. Missing files or authoritative operation markers are partial.
+- Reuse compatible v0.1/no-lineage outputs without migration. Missing optional
+  fields do not imply staleness; an observed contradiction, wrong report mode,
+  malformed structure, or incompatible grid does. Never use modification times
+  or path strings as proof of exact historical ancestry.
+- Report missing prerequisite products as unavailable and malformed,
+  contradictory, or incomplete supplied inputs as blocked. A blocking plan
+  fails before execution or canonical output changes. Fully reusable subjects
+  remain outside the execution queue.
+
+### Apply-time validation and publication
+
+Load only data needed by pending actions. Deeply validate object identifiers,
+finite coordinates, and source-space bounds when consuming the object table.
+Expected out-of-grid coordinates after remapping/transformation are assignment
+or map-loss outcomes, not invalid original input coordinates. Validate label
+values and hemisphere coverage when consuming those volumes.
+
+Reuse in-memory objects, annotations, regional voxel counts, and remapped points
+where actions share them. Do not reload an entire table only to validate data
+already checked in memory. Verify that assignments preserve object identities
+and row counts, report totals reconcile with assignments/annotation volumes,
+and newly generated maps have finite nonnegative integer counts and reconcile
+with their in-grid object totals.
+
+Use section 6's staging, validation, atomic file replacement, and authoritative
+operation markers separately for each artifact set. For raw quantification,
+publish the table and CSV before the final sidecar. A diagnostic has no
+scientific sidecar: validate its staged PNG and publish it atomically, with
+operation state protecting replacements. Recheck published structure/metadata
+before clearing markers; do not repeat the full scientific computation.
+
+### Replacement, downstream protection, and restart
+
+The existing `error`, `skip`, `repair`, and `overwrite` rules apply to each
+enabled output set; workflow 03 never repairs/rebuilds upstream objects or
+registration artifacts. A missing reference map does not force regional
+quantification, diagnostics, or subject maps to run again.
+
+If raw quantification will change, its diagnostic must be regenerated rather
+than reused independently. Before publishing changed raw assignments, mark any
+existing diagnostic as affected; clear that state only after its replacement
+validates. An interruption between the two cannot make the old PNG reusable.
+Disabled diagnostics, if supported, do not authorize clearing that state.
+
+When raw quantification will change and affected `qc_screened/` outputs exist,
+expose `DOWNSTREAM_OUTPUT_POLICY = "error" | "archive"` with default `error`.
+Use section 7's exact, recoverable archive inventory and preserve unrelated
+populations, lanes, maps, inputs, and prior archives. Include screened
+descendants such as aggregated screened reports within the affected population/
+lane. Rebuilding only a diagnostic or map does not archive screened regional
+results. External analysis snapshots are not automatically discovered or
+rewritten; projects explicitly regenerate those when needed.
+
+On restart, `skip` reuses validated complete sets and writes absent sets but
+blocks partial/stale/invalid sets. `repair` rebuilds those sets and any forced
+in-workflow dependents, retaining independent valid products. Resume incomplete
+archives before publishing affected replacements. Preserve successful artifact
+sets if a later action fails; do not roll back an entire subject or rerun its
+completed work. Independent subjects continue and failures are raised together
+at the end. Workflow 03 never launches biological screening or project analysis.
+
+These are known operational dependencies, not a mandatory historical lineage
+graph. Without optional lineage, changes outside controlled workflows cannot
+be inferred reliably; do not imply that structural validation proves ancestry.
+
+### Workflow-03 acceptance cases
+
+These cases are exercised by the v0.7.0 workflow-03 acceptance suite, not tests
+already delivered in v0.6.0. Glia pilot validation is complete; migration of
+other projects remains separate work.
+
+| Scenario | Required result |
+| --- | --- |
+| Objects/registration exist but detections, masks, or memberships do not. | Quantification does not reopen or require those upstream products. |
+| Hemisphere-aware and explicitly unaware runs. | Same atomic metric meanings; lateralized columns only in the aware mode. |
+| Required hemisphere map is absent; supplied map has the wrong grid/coverage. | Missing prerequisite is unavailable; invalid input is blocked, never silently downgraded. |
+| Direct parent label and its child are both present. | Separate non-overlapping direct-label measurements; no hierarchy roll-up. |
+| Region has positive volume and zero objects; one hemisphere has zero volume. | Zero count/density for the former; undefined density for the zero-volume scope. |
+| Objects lie in background or outside a destination grid. | Assignments retain them; maps include in-grid background and explicitly account for out-of-grid losses. |
+| Planning a dense cohort or reusing complete outputs. | No point-row/voxel-array scan, point transformation, or scientific recomputation. |
+| Quantification is complete but a map or diagnostic is missing. | Only the missing product is generated from its actual inputs. |
+| A map is disabled. | No validation requirement, creation, replacement, or forced upstream recomputation for that output. |
+| Raw replacement is interrupted before diagnostic regeneration. | Old diagnostic is not reusable; repair finishes it without rerunning valid independent maps. |
+| Any raw/map publication stops with all filenames present. | In-progress marker prevents mixed old/new files from being reused. |
+| Raw replacement would invalidate screened results. | Default blocks; explicit archive preserves affected screened products before publication. |
+| Only hemisphere/report settings or only reference transforms change. | Invalidate the scientifically affected outputs, not every workflow-03 product. |
+| Compatible no-lineage output exists; hemisphere-unaware output is offered to an aware run. | Reuse the former; reject/rebuild the structurally incompatible report under the selected policy. |
+| One action or subject fails. | Keep completed products, attempt later independent subjects, and aggregate failures. |
+
+## 11. Later stages and exclusions
 
 Future biological screening writes beneath `qc_screened/` and preserves raw
-regional measurements. This cleanup does not require biological screening,
-historical lineage migration, automatic identities for segmentation or
-registration, or migration of other projects.
+regional measurements. Hierarchy aggregation, cohort snapshots/plots, average
+heatmaps, optional atlas masking for display, and hemisphere mirroring belong
+to separately named screening/analysis operations, not workflow 03.
+
+This cleanup does not require biological screening, historical lineage
+migration, automatic identities for segmentation or registration, or migration
+of other projects. Report-schema changes, if needed to make the existing
+SpatialSignal conventions explicit, belong in SpatialSignal rather than in
+project-specific writers.
 
 ## Implementation checklist and acceptance cases
 
@@ -425,9 +664,20 @@ Completed validation: shared/project tests, isolated installed wheels,
 operator-controlled LJS032 ALDH apply/restart, and completed-artifact reuse
 checks. See [the release handoff](cell_quantification_hardening_v0.6.0.md).
 
-Deferred: SpatialSignal's inherited-ID/identity-writing correction, formal
-lineage adoption/migration, and workflow-03 extraction. These are not required
-to use compatible existing data with the hardened workflow 01.
+Implemented in v0.7.0: shared object/registration resolution,
+planning, report/map validation, SpatialSignal execution, per-artifact staged
+publication, diagnostic invalidation, screened-only recoverable archiving, and
+independent-subject failure collection. Glia delegates through the shared API.
+The workflow-03 acceptance cases are listed in section 10. Glia operator
+validation passed an IEB0099 ALDH fresh apply/restart and full available-cohort
+plans, including reuse of 67 completed Sytox subjects. See
+[the workflow-03 release handoff](cell_quantification_workflow03_v0.7.0.md).
+
+Deferred: automatic SpatialSignal identity writing, inherited-ID corrections
+for other derived writers, and formal lineage adoption/migration. These are
+not required to use compatible existing data with the hardened workflow 01
+or workflow 03; the raw-assignment writer already clears an
+inherited source ID without generating new IDs.
 
 Acceptance tests must include the normal fresh-run/restart case and:
 
