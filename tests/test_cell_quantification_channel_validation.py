@@ -28,7 +28,7 @@ from lsfm_data_processing.cell_quantification.project_workflow import (
     validate_channel_objects,
     validate_channel_pointcloud,
     validate_loaded_point_dataset,
-    with_lineage_parameters,
+    scientific_parameters,
 )
 
 
@@ -104,8 +104,8 @@ def _write_pointcloud(item, *, include_detection_columns: bool = True) -> None:
     if item.channel.source_kind is SourceKind.INSTANCE_MASKS:
         processing = ProcessingProvenance(
             stage="build_pointcloud_from_masks",
-            parameters=with_lineage_parameters(
-                pointcloud_parameters_for_work_item(item), item.mask_files
+            parameters=scientific_parameters(
+                pointcloud_parameters_for_work_item(item)
             ),
         )
     _metadata("point_centroids", processing).to_json(sidecar)
@@ -130,9 +130,8 @@ def _write_objects(item) -> None:
         "cleaned_objects",
         ProcessingProvenance(
             stage="deduplicate_across_planes",
-            parameters=with_lineage_parameters(
+            parameters=scientific_parameters(
                 deduplication_parameters_for_work_item(item),
-                item.pointcloud_outputs.paths,
             ),
         ),
     ).to_json(sidecar)

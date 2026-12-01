@@ -13,6 +13,7 @@ from .artifacts import (
 from .grids import NiftiGrid, grids_match, validate_nifti_grid
 from .channel_validation import (
     deduplication_parameters_for_work_item,
+    deduplication_parameters,
     inspect_parquet_footer,
     inspect_point_dataset,
     inspect_point_dataset_footer,
@@ -22,6 +23,7 @@ from .channel_validation import (
     validate_channel_pointcloud,
     validate_deduplicated_object_artifact,
     validate_loaded_point_dataset,
+    validate_deduplication_relationships,
 )
 from .channel_execution import (
     ChannelObjectExecutionFailure,
@@ -32,12 +34,12 @@ from .channel_execution import (
     apply_channel_object_plan,
     execute_channel_object_plan_item,
 )
-from .lineage import (
-    DIRECT_INPUT_SIGNATURES_KEY,
-    validate_lineage_parameters,
-    validate_spatial_sidecar_lineage,
-    with_lineage_parameters,
+from .parameters import (
+    scientific_parameters,
+    validate_scientific_parameters,
+    validate_spatial_sidecar_parameters,
 )
+from .downstream import DownstreamOutputPolicy
 from .models import (
     ChannelDefinition,
     ColocalizationDefinition,
@@ -49,7 +51,6 @@ from .models import (
     WorkflowConfiguration,
 )
 from .paths import CanonicalLayout, canonical_subject_stem
-from .planning import ArtifactRequest, WorkflowPlan, build_workflow_plan
 from .work_items import (
     ChannelObjectPlan,
     ChannelObjectPlanItem,
@@ -62,7 +63,6 @@ from .work_items import (
 
 __all__ = [
     "ArtifactInspection",
-    "ArtifactRequest",
     "ArtifactSet",
     "ArtifactState",
     "CanonicalLayout",
@@ -75,7 +75,7 @@ __all__ = [
     "ChannelObjectPlanExecutionError",
     "ChannelObjectPlanExecutionResult",
     "ColocalizationDefinition",
-    "DIRECT_INPUT_SIGNATURES_KEY",
+    "DownstreamOutputPolicy",
     "DeduplicationSettings",
     "ExistingOutputPolicy",
     "NiftiGrid",
@@ -88,8 +88,6 @@ __all__ = [
     "SubjectWorkInput",
     "VoxelizationSettings",
     "WorkflowConfiguration",
-    "WorkflowPlan",
-    "build_workflow_plan",
     "build_channel_object_plan",
     "apply_channel_object_plan",
     "canonical_subject_stem",
@@ -102,15 +100,17 @@ __all__ = [
     "inspect_point_dataset_metadata",
     "pointcloud_parameters_for_work_item",
     "deduplication_parameters_for_work_item",
+    "deduplication_parameters",
     "resolve_channel_object_work_item",
     "execute_channel_object_plan_item",
     "summarize_channel_object_plan",
-    "validate_lineage_parameters",
+    "validate_scientific_parameters",
     "validate_nifti_grid",
     "validate_channel_objects",
     "validate_channel_pointcloud",
     "validate_deduplicated_object_artifact",
     "validate_loaded_point_dataset",
-    "validate_spatial_sidecar_lineage",
-    "with_lineage_parameters",
+    "validate_spatial_sidecar_parameters",
+    "scientific_parameters",
+    "validate_deduplication_relationships",
 ]

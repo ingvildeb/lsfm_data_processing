@@ -13,11 +13,17 @@ inputs. The shared workflow resolves canonical work-item paths, applies output
 policies, classifies pending and complete subjects, formats read-only plans, and
 executes point-cloud extraction and deduplication with post-write validation.
 
+Workflow 01 in **v0.6.0** includes staged publication, interruption recovery,
+an explicit downstream error/archive policy, and stronger shallow/deep
+validation. See
+[`docs/cell_quantification_hardening_v0.6.0.md`](docs/cell_quantification_hardening_v0.6.0.md)
+for API cleanup, validation results, and deployment instructions.
+
 For reproducible cell-quantification use, install the tagged package with its
 SpatialSignal-backed extra:
 
 ```powershell
-python -m pip install "lsfm-data-processing[cell-quantification] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.5.2"
+python -m pip install "lsfm-data-processing[cell-quantification] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.6.0"
 ```
 
 ## Registration setup
@@ -34,7 +40,7 @@ For reproducible registration use, install the tagged package with its registrat
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install "lsfm-data-processing[registration] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.5.2"
+python -m pip install "lsfm-data-processing[registration] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.6.0"
 ```
 
 For development from a local checkout, use an editable install instead:

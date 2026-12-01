@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -10,7 +11,6 @@ from .artifacts import (
     ArtifactInspection,
     ArtifactSet,
     ArtifactState,
-    CompleteSetValidator,
     ExistingOutputPolicy,
     PlannedAction,
     PolicyDecision,
@@ -27,6 +27,7 @@ from .models import (
     SourceKind,
 )
 from .paths import CanonicalLayout
+from .downstream import DownstreamOutputPolicy, DownstreamPlan, plan_downstream
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class ChannelObjectWorkItem:
     deduplication_outputs: ArtifactSet
     pointcloud_settings: PointCloudExtractionSettings | None = None
     deduplication_enabled: bool = True
+    dependent_populations: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not str(self.signal_id).strip():
@@ -73,7 +75,7 @@ class ChannelObjectWorkItem:
         if not str(self.input_type).strip():
             raise ValueError("input_type must not be empty")
         resolution = tuple(float(value) for value in self.resolution_um)
-        if len(resolution) != 3 or any(value <= 0 for value in resolution):
+        if len(resolution) != 3 or any(not isfinite(value) or value <= 0 for value in resolution):
             raise ValueError("resolution_um must contain three positive values")
         object.__setattr__(self, "resolution_um", resolution)
         object.__setattr__(
@@ -81,6 +83,9 @@ class ChannelObjectWorkItem:
         )
         object.__setattr__(self, "cell_body_dir", Path(self.cell_body_dir))
         object.__setattr__(self, "mask_dir", Path(self.mask_dir))
+        if len(set(self.mask_files)) != len(self.mask_files):
+            raise ValueError("mask inventory must not contain duplicate paths")
+        object.__setattr__(self, "dependent_populations", tuple(self.dependent_populations))
         if (
             self.channel.source_kind is SourceKind.INSTANCE_MASKS
             and self.pointcloud_settings is None
@@ -125,6 +130,7 @@ def resolve_channel_object_work_item(
     mask_files: Sequence[Path] = (),
     pointcloud_settings: PointCloudExtractionSettings | None = None,
     deduplication_enabled: bool = True,
+    dependent_populations: Sequence[tuple[str, str]] = (),
 ) -> ChannelObjectWorkItem:
     """Resolve canonical workflow-01 paths after project input validation."""
 
@@ -157,6 +163,7 @@ def resolve_channel_object_work_item(
         ),
         pointcloud_settings=pointcloud_settings,
         deduplication_enabled=bool(deduplication_enabled),
+        dependent_populations=tuple(dependent_populations),
     )
 
 
@@ -169,6 +176,8 @@ class ChannelObjectPlanItem:
     pointcloud: PolicyDecision
     deduplication: PolicyDecision | None
     pointcloud_is_source: bool
+    downstream: DownstreamPlan | None = None
+    downstream_policy: DownstreamOutputPolicy = DownstreamOutputPolicy.ERROR
 
     @property
     def actions(self) -> dict[str, str]:
@@ -183,9 +192,11 @@ class ChannelObjectPlanItem:
 
     @property
     def can_apply(self) -> bool:
-        return self.pointcloud.action is not PlannedAction.STOP and (
-            self.deduplication is None
-            or self.deduplication.action is not PlannedAction.STOP
+        return (
+            (self.downstream is None or self.downstream.can_apply)
+            and self.pointcloud.action is not PlannedAction.STOP
+            and (self.deduplication is None
+                 or self.deduplication.action is not PlannedAction.STOP)
         )
 
     @property
@@ -217,6 +228,12 @@ class ChannelObjectPlan:
     def blocking_reasons(self) -> tuple[str, ...]:
         reasons: list[str] = []
         for item in self.items:
+            if item.downstream is not None and item.downstream.conflicts:
+                reasons.append(
+                    f"{item.work_item.subject_id}: downstream outputs block upstream changes; "
+                    "use DOWNSTREAM_OUTPUT_POLICY='archive' to archive them explicitly: "
+                    + ", ".join(str(path) for path in item.downstream.conflicts)
+                )
             for stage, decision in (
                 ("point cloud", item.pointcloud),
                 ("deduplication", item.deduplication),
@@ -258,10 +275,12 @@ def build_channel_object_plan(
     pointcloud_validator: WorkItemValidator = validate_channel_pointcloud,
     deduplication_validator: WorkItemValidator = validate_channel_objects,
     run_deduplication: bool = True,
+    downstream_policy: DownstreamOutputPolicy | str = DownstreamOutputPolicy.ERROR,
 ) -> ChannelObjectPlan:
     """Plan workflow 01 without loading point rows or writing outputs."""
 
     policy = ExistingOutputPolicy(policy)
+    downstream_policy = DownstreamOutputPolicy(downstream_policy)
     planned: list[ChannelObjectPlanItem] = []
     for item in work_items:
         pointcloud_inspection = inspect_artifact_set(
@@ -297,12 +316,24 @@ def build_channel_object_plan(
                     in {PlannedAction.WRITE, PlannedAction.REBUILD}
                 ),
             )
+        changing = any(
+            decision is not None and decision.action in {PlannedAction.WRITE, PlannedAction.REBUILD}
+            for decision in (pointcloud_decision, deduplication_decision)
+        )
+        downstream = plan_downstream(
+            analysis_root=item.subject.analysis_root, subject_id=item.subject_id,
+            channel_id=item.channel_id, lane=item.analysis_lane,
+            dependent_populations=item.dependent_populations,
+            changing=changing, policy=downstream_policy,
+        )
         planned.append(
             ChannelObjectPlanItem(
                 work_item=item,
                 pointcloud=pointcloud_decision,
                 deduplication=deduplication_decision,
                 pointcloud_is_source=pointcloud_is_source,
+                downstream=downstream,
+                downstream_policy=downstream_policy,
             )
         )
     return ChannelObjectPlan(tuple(planned), tuple(str(value) for value in unavailable))
@@ -336,4 +367,9 @@ def summarize_channel_object_plan(plan: ChannelObjectPlan) -> str:
                 f"{stage}={action}" for stage, action in planned.actions.items()
             )
         )
+        if planned.downstream is not None:
+            for source, destination in planned.downstream.destinations:
+                lines.append(f"    archive: {source} -> {destination}")
+            for path in planned.downstream.conflicts:
+                lines.append(f"    blocked by downstream: {path}")
     return "\n".join(lines)

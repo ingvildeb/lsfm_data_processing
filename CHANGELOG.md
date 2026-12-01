@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0] - 2026-12-01
+
+### Added
+
+- Staged workflow-01 publication with completion markers and explicit repair
+  after interrupted point-cloud/object replacement.
+- `DOWNSTREAM_OUTPUT_POLICY`: default `error`, or explicitly selected `archive`
+  with exact planned moves, resumable operation state, and permanent inventories.
+- Shared source/object space and footer/count checks, plus in-memory coordinate,
+  ID, membership, object-plane/count, and accepted-edge integrity validation.
+
+### Changed
+
+- Extraction consumes the validated ordered mask list, including serial retries.
+- Glia local and HPC extraction/deduplication share execution and validation;
+  transferred outputs no longer use timestamp checks or metadata re-signing.
+- Scientific parameters, optional metadata, and schema-v0.1 data remain
+  compatible. Identity writing and workflow-03 extraction are still deferred.
+
+### Removed
+
+- Unused generic artifact-request planner, `ArtifactState.LEGACY` alias, and
+  lineage-named wrappers with ignored input-path arguments. Maintained callers
+  use the typed planner and explicit scientific-parameter helpers instead.
+
 ## [0.5.2] - 2026-11-13
 
 ### Changed

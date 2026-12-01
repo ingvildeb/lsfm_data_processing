@@ -13,9 +13,6 @@ class ArtifactState(str, Enum):
     PARTIAL = "partial"
     VALID = "valid"
     NO_LINEAGE = "no_lineage"
-    # Deprecated compatibility state for callers that explicitly constructed
-    # ArtifactState("legacy") before the terminology was corrected.
-    LEGACY = "legacy"
     STALE = "stale"
     INVALID = "invalid"
 
@@ -51,6 +48,12 @@ class ArtifactSet:
             raise ValueError("an artifact set must not contain duplicate paths")
         object.__setattr__(self, "paths", paths)
 
+    @property
+    def completion_marker(self) -> Path:
+        """Operation state, separate from SpatialSignal scientific metadata."""
+        first = self.paths[0]
+        return first.with_name(f".{first.stem}.in_progress.json")
+
 
 @dataclass(frozen=True)
 class ArtifactInspection:
@@ -63,7 +66,6 @@ class ArtifactInspection:
         return self.state in {
             ArtifactState.VALID,
             ArtifactState.NO_LINEAGE,
-            ArtifactState.LEGACY,
         }
 
 
@@ -83,6 +85,11 @@ def inspect_artifact_set(
 ) -> ArtifactInspection:
     """Inspect existence and require semantic validation when complete."""
 
+    if artifact_set.completion_marker.exists():
+        return ArtifactInspection(
+            artifact_set, ArtifactState.PARTIAL,
+            (f"publication is incomplete: {artifact_set.completion_marker}",),
+        )
     present = tuple(path.is_file() for path in artifact_set.paths)
     if not any(present):
         return ArtifactInspection(artifact_set, ArtifactState.ABSENT)
@@ -120,15 +127,14 @@ def decide_existing_output(
     policy = ExistingOutputPolicy(policy)
     state = inspection.state
     if (
-        state in {ArtifactState.NO_LINEAGE, ArtifactState.LEGACY}
-        and upstream_rebuilt
+        inspection.reusable and upstream_rebuilt
     ):
         state = ArtifactState.STALE
         inspection = ArtifactInspection(
             inspection.artifact_set,
             state,
             inspection.reasons
-            + ("no-lineage output has a rebuilt upstream input",),
+            + ("output has an upstream input scheduled for replacement",),
         )
 
     if state is ArtifactState.ABSENT:
@@ -142,7 +148,6 @@ def decide_existing_output(
     if state in {
         ArtifactState.VALID,
         ArtifactState.NO_LINEAGE,
-        ArtifactState.LEGACY,
     }:
         if policy is ExistingOutputPolicy.ERROR:
             return PolicyDecision(

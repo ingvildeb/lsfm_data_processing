@@ -7,9 +7,7 @@ from typing import Any, Callable
 
 from .artifacts import (
     ArtifactInspection,
-    ArtifactState,
     PlannedAction,
-    inspect_artifact_set,
 )
 from .channel_validation import (
     deduplication_parameters_for_work_item,
@@ -17,13 +15,18 @@ from .channel_validation import (
     validate_channel_objects,
     validate_channel_pointcloud,
     validate_loaded_point_dataset,
+    validate_deduplication_relationships,
 )
-from .lineage import with_lineage_parameters
+from .downstream import apply_downstream_archive, downstream_files
+from .paths import CanonicalLayout
+from .publication import mark_in_progress, publish_artifact, stage_artifact
+from .parameters import scientific_parameters
 from .models import SourceKind
 from .work_items import (
     ChannelObjectPlan,
     ChannelObjectPlanItem,
     ChannelObjectWorkItem,
+    build_channel_object_plan,
 )
 
 
@@ -96,7 +99,7 @@ def _runtime() -> tuple[type[Any], type[Any], Any, Any, Any]:
         from spatialsignal.io import save_deduplication_outputs
         from spatialsignal.models import PointCloudDataset, ProcessingProvenance
         from spatialsignal.pointcloud import (
-            build_pointcloud_from_masks,
+            extract_centroids_from_mask_stack,
             deduplicate_across_planes,
         )
     except ImportError as exc:
@@ -107,7 +110,7 @@ def _runtime() -> tuple[type[Any], type[Any], Any, Any, Any]:
     return (
         PointCloudDataset,
         ProcessingProvenance,
-        build_pointcloud_from_masks,
+        extract_centroids_from_mask_stack,
         deduplicate_across_planes,
         save_deduplication_outputs,
     )
@@ -124,19 +127,6 @@ def _require_reusable(inspection: ArtifactInspection, stage: str) -> None:
         suffix = f": {details}" if details else ""
         raise RuntimeError(
             f"{stage} failed validation as {inspection.state.value}{suffix}"
-        )
-
-
-def _require_newly_reusable(inspection: ArtifactInspection, stage: str) -> None:
-    if inspection.state not in {
-        ArtifactState.VALID,
-        ArtifactState.NO_LINEAGE,
-    }:
-        details = "; ".join(inspection.reasons)
-        suffix = f": {details}" if details else ""
-        raise RuntimeError(
-            f"newly written {stage} failed post-write validation as "
-            f"{inspection.state.value}{suffix}"
         )
 
 
@@ -158,6 +148,8 @@ def _write_pointcloud(
     item: ChannelObjectWorkItem,
     settings: PointCloudExecutionSettings,
     reporter: StatusReporter | None,
+    before_publish: Callable[[], None],
+    after_publish: Callable[[], None] | None,
 ) -> Any:
     if item.channel.source_kind is not SourceKind.INSTANCE_MASKS:
         raise RuntimeError("an existing source point cloud cannot be rewritten")
@@ -167,29 +159,22 @@ def _write_pointcloud(
     (
         PointCloudDataset,
         ProcessingProvenance,
-        build_pointcloud_from_masks,
+        extract_centroids_from_mask_stack,
         _,
         _,
     ) = _runtime()
 
-    def extract(max_workers: int) -> None:
-        build_pointcloud_from_masks(
-            mask_dir=item.mask_dir,
-            out_dir=item.cell_body_dir,
-            subject_name=item.subject_id,
-            space_name=extraction.space_name,
-            orientation=extraction.orientation,
-            resolution_um=list(item.resolution_um),
+    def extract(max_workers: int) -> Any:
+        return extract_centroids_from_mask_stack(
+            list(item.mask_files),
             indexing=extraction.indexing,
-            extensions=(".tif", ".tiff"),
-            prefix=extraction.mask_prefix,
             max_workers=max_workers,
             show_progress=settings.show_progress,
             progress_interval=settings.progress_interval,
         )
 
     try:
-        extract(settings.max_workers)
+        points = extract(settings.max_workers)
     except RuntimeError as exc:
         retryable = "Parallel centroid extraction failed" in str(exc)
         if (
@@ -199,30 +184,36 @@ def _write_pointcloud(
         ):
             raise
         _report(reporter, "    Parallel extraction failed; retrying with one worker")
-        extract(1)
+        points = extract(1)
 
-    table_path, metadata_path = item.pointcloud_outputs.paths
-    dataset = PointCloudDataset.from_files(
-        table_path,
-        metadata_path,
+    from spatialsignal.models import DatasetMetadata
+    metadata = DatasetMetadata.from_mask_files(
+        space_name=extraction.space_name, orientation=extraction.orientation,
+        resolution_um=list(item.resolution_um), indexing=extraction.indexing,
+        mask_files=list(item.mask_files), representation_type="point_centroids",
+    )
+    dataset = PointCloudDataset(
         subject_name=item.subject_id,
+        points=points, metadata=metadata,
     )
     validate_loaded_point_dataset(dataset, require_detection_columns=True)
     dataset.metadata.processing = ProcessingProvenance(
         stage="build_pointcloud_from_masks",
         source_name=item.mask_dir.name,
-        parameters=with_lineage_parameters(
+        parameters=scientific_parameters(
             pointcloud_parameters_for_work_item(item),
-            item.mask_files,
         ),
         summary={"n_detections": int(len(dataset.points))},
     )
-    dataset.metadata.to_json(metadata_path)
-    inspection = inspect_artifact_set(
-        item.pointcloud_outputs,
-        validator=lambda artifact: validate_channel_pointcloud(item, artifact),
-    )
-    _require_newly_reusable(inspection, "point cloud")
+    with stage_artifact(item.pointcloud_outputs) as staged:
+        dataset.points.to_parquet(staged.paths[0], index=False)
+        dataset.metadata.to_json(staged.paths[1])
+        publish_artifact(
+            staged, item.pointcloud_outputs,
+            validator=lambda artifact: validate_channel_pointcloud(item, artifact, allow_in_progress=True),
+            affected=(item.deduplication_outputs,), before_publish=before_publish,
+            after_publish=after_publish,
+        )
     return dataset
 
 
@@ -240,7 +231,8 @@ def _load_objects(item: ChannelObjectWorkItem) -> Any:
     return dataset
 
 
-def _write_objects(item: ChannelObjectWorkItem, pointcloud: Any) -> Any:
+def _write_objects(item: ChannelObjectWorkItem, pointcloud: Any,
+                   before_publish: Callable[[], None], after_publish: Callable[[], None]) -> Any:
     if item.channel.morphology_filter is not None:
         raise NotImplementedError(
             "workflow-01 execution does not yet implement morphology filters"
@@ -254,29 +246,30 @@ def _write_objects(item: ChannelObjectWorkItem, pointcloud: Any) -> Any:
         max_xy_distance_um=settings.max_xy_distance_um,
         max_n_planes=settings.max_n_planes,
     )
-    save_outputs(
-        pointcloud,
-        result,
-        item.cell_body_dir,
-        source_name=item.pointcloud_outputs.paths[0].name,
-        parameters=with_lineage_parameters(
-            deduplication_parameters_for_work_item(item),
-            item.pointcloud_outputs.paths,
-        ),
-        write_edge_table=settings.write_edge_table,
-    )
-    table_path, metadata_path = item.deduplication_outputs.paths[:2]
-    objects = PointCloudDataset.from_files(
-        table_path,
-        metadata_path,
-        subject_name=item.subject_id,
-    )
-    validate_loaded_point_dataset(objects, require_detection_columns=False)
-    inspection = inspect_artifact_set(
-        item.deduplication_outputs,
-        validator=lambda artifact: validate_channel_objects(item, artifact),
-    )
-    _require_newly_reusable(inspection, "deduplicated objects")
+    validate_deduplication_relationships(pointcloud, result, settings.max_n_planes)
+    from spatialsignal.models import DatasetMetadata
+    with stage_artifact(item.deduplication_outputs) as staged:
+        save_outputs(
+            pointcloud,
+            result,
+            staged.paths[0].parent,
+            source_name=item.pointcloud_outputs.paths[0].name,
+            parameters=scientific_parameters(
+                deduplication_parameters_for_work_item(item),
+            ),
+            write_edge_table=settings.write_edge_table,
+        )
+        objects = PointCloudDataset(
+            subject_name=item.subject_id, points=result.objects,
+            metadata=DatasetMetadata.from_json(staged.paths[1]),
+        )
+        validate_loaded_point_dataset(objects, require_detection_columns=False)
+        publish_artifact(
+            staged, item.deduplication_outputs,
+            validator=lambda artifact: validate_channel_objects(item, artifact, allow_in_progress=True),
+            before_publish=before_publish,
+            after_publish=after_publish,
+        )
     return objects
 
 
@@ -292,6 +285,48 @@ def execute_channel_object_plan_item(
         raise RuntimeError("cannot execute a blocking channel-object plan item")
     settings = extraction_settings or PointCloudExecutionSettings()
     item = planned.work_item
+    # Do not execute an obsolete plan after another writer/operator changed state.
+    current = build_channel_object_plan(
+        work_items=(item,), policy=planned.pointcloud.policy,
+        run_deduplication=planned.deduplication is not None,
+        downstream_policy=planned.downstream_policy,
+    ).items[0]
+    if not current.can_apply or current.actions != planned.actions:
+        raise RuntimeError("artifact state changed after planning; build a new plan")
+    if planned.downstream is not None and current.downstream is not None:
+        old_sources = {s for s, _ in planned.downstream.destinations}
+        new_sources = {s for s, _ in current.downstream.destinations}
+        if old_sources != new_sources or current.downstream.resuming != planned.downstream.resuming:
+            raise RuntimeError("downstream state changed after planning; build a new plan")
+    prepared = False
+
+    def prepare_changes() -> None:
+        nonlocal prepared
+        if prepared:
+            return
+        downstream = planned.downstream
+        if downstream is not None:
+            existing = set(downstream_files(
+                CanonicalLayout(item.subject.analysis_root), item.subject_id,
+                ((item.channel_id, item.analysis_lane), *item.dependent_populations),
+            ))
+            expected = {source for source, _ in downstream.destinations if source.exists()}
+            if existing != expected:
+                raise RuntimeError("downstream files changed after planning; build a new plan")
+            if downstream.destinations:
+                # An interrupted archive must not leave old upstream files reusable.
+                if planned.pointcloud.action in {PlannedAction.WRITE, PlannedAction.REBUILD}:
+                    mark_in_progress(item.pointcloud_outputs)
+                    mark_in_progress(item.deduplication_outputs)
+                elif planned.deduplication is not None:
+                    mark_in_progress(item.deduplication_outputs)
+                apply_downstream_archive(downstream)
+        prepared = True
+
+    def finish_archive() -> None:
+        if planned.downstream is not None:
+            planned.downstream.journal.unlink(missing_ok=True)
+
     pointcloud_action = planned.pointcloud.action
     if pointcloud_action is PlannedAction.REUSE:
         pointcloud = _load_pointcloud(item)
@@ -305,7 +340,10 @@ def execute_channel_object_plan_item(
             f"    Point cloud: {label} ({len(pointcloud.points):,} detections)",
         )
     elif pointcloud_action in {PlannedAction.WRITE, PlannedAction.REBUILD}:
-        pointcloud = _write_pointcloud(item, settings, reporter)
+        pointcloud = _write_pointcloud(
+            item, settings, reporter, prepare_changes,
+            finish_archive if planned.deduplication is None else None,
+        )
         _report(
             reporter,
             f"    Point cloud complete: {len(pointcloud.points):,} detections",
@@ -325,7 +363,7 @@ def execute_channel_object_plan_item(
             f"{planned.deduplication.inspection.state.value})",
         )
     elif object_action in {PlannedAction.WRITE, PlannedAction.REBUILD}:
-        objects = _write_objects(item, pointcloud)
+        objects = _write_objects(item, pointcloud, prepare_changes, finish_archive)
         _report(
             reporter,
             f"    Deduplication complete: {len(pointcloud.points):,} detections -> "

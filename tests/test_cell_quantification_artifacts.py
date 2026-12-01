@@ -86,14 +86,13 @@ def test_no_lineage_output_cannot_survive_an_upstream_rebuild(
     assert decision.action is PlannedAction.STOP
 
 
-def test_legacy_state_value_remains_reusable_for_api_compatibility(
+def test_marker_takes_precedence_over_apparently_complete_files(
     tmp_path: Path,
 ) -> None:
-    inspection = ArtifactInspection(
-        ArtifactSet("objects", (tmp_path / "objects.parquet",)),
-        ArtifactState("legacy"),
-    )
-
-    assert inspection.state is ArtifactState.LEGACY
-    assert inspection.reusable
+    artifact = ArtifactSet("objects", (tmp_path / "objects.parquet",))
+    artifact.paths[0].write_bytes(b"old or new data")
+    artifact.completion_marker.write_text("{}")
+    inspection = inspect_artifact_set(artifact, validator=_valid)
+    assert inspection.state is ArtifactState.PARTIAL
+    assert not inspection.reusable
 
