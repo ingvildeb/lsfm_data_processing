@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.1] - 2026-12-02
+
+### Fixed
+
+- The cell-quantification extra pins SpatialSignal v0.2.3, which fixes numeric
+  column types when centroid extraction combines empty and nonempty mask slices.
+  Shared workflow implementation and scientific settings are unchanged.
+- Completed compatible outputs remain reusable. Failed unpublished extractions
+  can be rerun with `skip` after updating; successful subjects are not rebuilt.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added

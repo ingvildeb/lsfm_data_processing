@@ -20,8 +20,10 @@ completed object pairs and selected registration outputs, supports both
 hemisphere modes, and independently publishes atomic regional results,
 assignment diagnostics, and exact-grid individual count maps. It reuses the
 existing artifact policies and recoverable archive/publication machinery.
-The cell-quantification extra pins SpatialSignal v0.2.2 for explicit target-grid
-overflow handling and reference-map accounting. Compatible existing outputs
+The v0.7.1 cell-quantification extra pins SpatialSignal v0.2.3, including the
+empty-mask centroid-table fix, explicit target-grid overflow handling, and
+reference-map accounting. Shared workflow code is unchanged from v0.7.0.
+Compatible existing outputs
 remain reusable without migration or regeneration. See
 [`docs/cell_quantification_workflow03_v0.7.0.md`](docs/cell_quantification_workflow03_v0.7.0.md)
 for the API, completed Glia operator validation, and release deployment order.
@@ -36,7 +38,7 @@ For reproducible cell-quantification use, install the tagged package with its
 SpatialSignal-backed extra:
 
 ```powershell
-python -m pip install "lsfm-data-processing[cell-quantification] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.7.0"
+python -m pip install "lsfm-data-processing[cell-quantification] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.7.1"
 ```
 
 ## Registration setup
@@ -53,7 +55,7 @@ For reproducible registration use, install the tagged package with its registrat
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install "lsfm-data-processing[registration] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.7.0"
+python -m pip install "lsfm-data-processing[registration] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.7.1"
 ```
 
 For development from a local checkout, use an editable install instead:

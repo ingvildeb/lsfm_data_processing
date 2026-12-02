@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lsfm-data-processing"
-version = "0.7.0"
+version = "0.7.1"
 description = "Reusable utilities and scripts for LSFM data processing workflows"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,7 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 cell-quantification = [
-  "spatialsignal @ git+https://github.com/ingvildeb/spatialsignal.git@v0.2.2"
+  "spatialsignal @ git+https://github.com/ingvildeb/spatialsignal.git@v0.2.3"
 ]
 registration = [
   "atlasspace @ git+https://github.com/ingvildeb/atlasspace.git@v0.2.3",
