@@ -52,7 +52,7 @@ def execute_quantification_plan_item(
         transform_pointcloud_to_reference_space,
     )
     from spatialsignal.io import save_instance_region_quantification_outputs, save_voxel_map_outputs
-    from spatialsignal.models import DatasetMetadata, PointCloudDataset
+    from spatialsignal.models import DatasetMetadata, PointCloudDataset, input_references
     from spatialsignal.quantification import (
         quantify_objects_by_region, remap_pointcloud_dataset_to_space, write_region_quantification_qc,
     )
@@ -156,7 +156,7 @@ def execute_quantification_plan_item(
                     assigned, result.region_summary, result.remapped_objects.metadata,
                     staged.paths[0].parent, source_name=work.objects.paths[0].name,
                     parameters=quantification_parameters(item), output_stem=work.raw.paths[0].name.removesuffix("_objects_with_regions.parquet"),
-                    write_qc=False,
+                    write_qc=False, assigned_metadata=result.assigned_metadata,
                 )
                 assigned_objects = PointCloudDataset(
                     subject_name=work.subject_id, points=assigned,
@@ -203,6 +203,7 @@ def execute_quantification_plan_item(
                     source_name=work.objects.paths[0].name,
                     processing_parameters=map_parameters(item, reference=reference),
                     allow_out_of_bounds=True,
+                    inputs=input_references(source_objects=require_objects().metadata),
                 )
                 summary = voxel_map.metadata.processing.summary
                 if (not np.issubdtype(voxel_map.data.dtype, np.integer)

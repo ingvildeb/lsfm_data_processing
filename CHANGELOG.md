@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] - 2026-12-03
+
+- Shared workflows 01/03 use SpatialSignal's explicit identity-creation/result
+  APIs for new outputs, without assigning IDs to historical inputs.
+- The cell-quantification extra pins the matching SpatialSignal v0.3.0 release.
+- Workflow 01 checks recorded source-pointcloud IDs as well as structural and
+  scientific consistency. Workflow 03 reports and maps reference persisted
+  source objects, not transient coordinate-conversion results.
+- Common optional direct-lineage validation distinguishes matching, missing,
+  stale, and invalid evidence. Missing upstream IDs remain reusable no-lineage
+  data; timestamps and custom signatures are not used. Registration and
+  segmentation-set producer identities remain deferred.
+
 ## [0.7.1] - 2026-12-02
 
 ### Fixed

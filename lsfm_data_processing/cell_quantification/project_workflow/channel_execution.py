@@ -186,7 +186,7 @@ def _write_pointcloud(
         _report(reporter, "    Parallel extraction failed; retrying with one worker")
         points = extract(1)
 
-    from spatialsignal.models import DatasetMetadata
+    from spatialsignal.models import DatasetMetadata, new_dataset_metadata
     metadata = DatasetMetadata.from_mask_files(
         space_name=extraction.space_name, orientation=extraction.orientation,
         resolution_um=list(item.resolution_um), indexing=extraction.indexing,
@@ -197,13 +197,16 @@ def _write_pointcloud(
         points=points, metadata=metadata,
     )
     validate_loaded_point_dataset(dataset, require_detection_columns=True)
-    dataset.metadata.processing = ProcessingProvenance(
-        stage="build_pointcloud_from_masks",
-        source_name=item.mask_dir.name,
-        parameters=scientific_parameters(
-            pointcloud_parameters_for_work_item(item),
+    dataset.metadata = new_dataset_metadata(
+        space=metadata.space, representation=metadata.representation,
+        processing=ProcessingProvenance(
+            stage="build_pointcloud_from_masks",
+            source_name=item.mask_dir.name,
+            parameters=scientific_parameters(
+                pointcloud_parameters_for_work_item(item),
+            ),
+            summary={"n_detections": int(len(dataset.points))},
         ),
-        summary={"n_detections": int(len(dataset.points))},
     )
     with stage_artifact(item.pointcloud_outputs) as staged:
         dataset.points.to_parquet(staged.paths[0], index=False)

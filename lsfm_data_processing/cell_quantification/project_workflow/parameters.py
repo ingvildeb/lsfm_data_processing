@@ -52,3 +52,47 @@ def validate_spatial_sidecar_parameters(
     except (OSError, ValueError) as exc:
         return ArtifactInspection(artifact, ArtifactState.INVALID, (f"invalid sidecar: {exc}",))
     return validate_scientific_parameters(artifact, parameters, expected)
+
+
+def validate_metadata_lineage(
+    artifact: ArtifactSet, metadata: Any, *,
+    expected_parameters: Mapping[str, Any],
+    inputs: Mapping[str, Any | None],
+) -> ArtifactInspection:
+    """Check known direct identities and settings without requiring lineage.
+
+    ``inputs`` defines the stage's required direct roles. Values are upstream
+    metadata objects, metadata dictionaries, or None when identity is unavailable.
+    A known mismatch wins over missing evidence elsewhere. Unknown roles cannot
+    establish lineage, and paths or timestamps are never used as substitutes.
+    """
+    processing = metadata.processing
+    recorded = processing.parameters if processing else None
+    parameters = validate_scientific_parameters(artifact, recorded, expected_parameters)
+    if parameters.state is ArtifactState.STALE:
+        return parameters
+    declared = processing.inputs or () if processing else ()
+    references = {reference.role: reference for reference in declared}
+    if len(references) != len(declared):
+        return ArtifactInspection(artifact, ArtifactState.INVALID,
+                                  ("workflow input roles must be unique",))
+    complete = metadata.artifact_id is not None and all(
+        key in (recorded or {}) for key in expected_parameters
+    ) and not references.keys() - inputs.keys()
+    for role, upstream in inputs.items():
+        reference = references.get(role)
+        identity = upstream.get("artifact_id") if isinstance(upstream, Mapping) else getattr(upstream, "artifact_id", None)
+        schema = upstream.get("schema_name") if isinstance(upstream, Mapping) else getattr(upstream, "schema_name", None)
+        if reference is None or identity is None:
+            complete = False
+            continue
+        if (reference.artifact_id != identity
+                or (reference.schema_name is not None and schema is not None and reference.schema_name != schema)):
+            return ArtifactInspection(artifact, ArtifactState.STALE,
+                                      (f"recorded {role} identity differs from actual input",))
+        if reference.schema_name is not None and schema is None:
+            complete = False
+    return ArtifactInspection(
+        artifact, ArtifactState.VALID if complete else ArtifactState.NO_LINEAGE,
+        () if complete else ("formal direct-input lineage is not fully established",),
+    )

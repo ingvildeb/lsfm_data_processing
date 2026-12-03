@@ -11,30 +11,19 @@ from nibabel.filebasedimages import ImageFileError
 from .artifacts import ArtifactInspection, ArtifactSet, ArtifactState
 from .channel_validation import inspect_point_dataset, inspect_point_dataset_footer
 from .grids import NiftiGrid, grids_match
-from .parameters import validate_scientific_parameters
+from .parameters import validate_metadata_lineage
 
 
 def validate_optional_inputs(artifact: ArtifactSet, metadata: Any, *, source: ArtifactSet,
-                             registration: Mapping[str, Any]) -> ArtifactInspection | None:
+                             registration: Mapping[str, Any],
+                             parameters: Mapping[str, Any]) -> ArtifactInspection:
     """Check verifiable standard references, without requiring/adopting lineage."""
     from spatialsignal.models import DatasetMetadata
-    processing = metadata.processing
-    references = processing.inputs or () if processing else ()
-    for reference in references:
-        if reference.role == "source_objects":
-            upstream = DatasetMetadata.from_json(source.paths[1])
-            identity, schema = upstream.artifact_id, upstream.schema_name
-        elif reference.role == "registration":
-            identity, schema = registration.get("artifact_id"), registration.get("schema_name")
-        else:
-            continue
-        if identity is not None and (
-            reference.artifact_id != identity
-            or (reference.schema_name is not None and schema is not None and reference.schema_name != schema)
-        ):
-            return ArtifactInspection(artifact, ArtifactState.STALE,
-                                      (f"recorded {reference.role} identity differs from actual input",))
-    return None
+    return validate_metadata_lineage(
+        artifact, metadata, expected_parameters=parameters,
+        inputs={"source_objects": DatasetMetadata.from_json(source.paths[1]),
+                "registration": registration},
+    )
 
 
 def require_same_grid(actual: Any, expected: Any) -> None:
@@ -154,8 +143,8 @@ def inspect_regional_output(
             tissue_count = summary.loc[summary.region_id > 0, "bilateral_object_count"].sum()
             if tissue_count != totals["n_assigned"]:
                 raise ValueError("regional summary differs from assigned processing totals")
-        lineage = validate_optional_inputs(artifact, metadata, source=source, registration=registration)
-        return lineage or validate_scientific_parameters(artifact, processing.parameters if processing else None, parameters)
+        return validate_optional_inputs(artifact, metadata, source=source, registration=registration,
+                                        parameters=parameters)
     except (OSError, ValueError, TypeError, KeyError, ImageFileError) as exc:
         return ArtifactInspection(artifact, ArtifactState.INVALID, (str(exc),))
 
@@ -191,8 +180,8 @@ def inspect_map_output(
                 raise ValueError("map point accounting is inconsistent")
         if "total_count" in totals and "kept_points" in totals and totals["total_count"] != totals["kept_points"]:
             raise ValueError("map total count differs from kept objects")
-        lineage = validate_optional_inputs(artifact, metadata, source=source, registration=registration)
-        return lineage or validate_scientific_parameters(artifact, processing.parameters if processing else None, parameters)
+        return validate_optional_inputs(artifact, metadata, source=source, registration=registration,
+                                        parameters=parameters)
     except (OSError, ValueError, TypeError, KeyError, ImageFileError) as exc:
         return ArtifactInspection(artifact, ArtifactState.INVALID, (str(exc),))
 

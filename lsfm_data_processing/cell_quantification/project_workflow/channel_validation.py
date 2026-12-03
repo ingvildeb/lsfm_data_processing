@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import numpy as np
 
 from .artifacts import ArtifactInspection, ArtifactSet, ArtifactState
-from .parameters import validate_scientific_parameters
+from .parameters import validate_metadata_lineage
 from .models import SourceKind
 
 if TYPE_CHECKING:
@@ -365,10 +365,10 @@ def validate_deduplicated_object_artifact(
             ArtifactState.INVALID,
             (f"deduplication Parquet footer is invalid: {exc}",),
         )
-    return validate_scientific_parameters(
-        artifact_set,
-        processing.parameters,
-        expected_parameters,
+    return validate_metadata_lineage(
+        artifact_set, metadata,
+        expected_parameters=expected_parameters,
+        inputs={"source_pointcloud": source},
     )
 
 
@@ -425,11 +425,12 @@ def validate_channel_pointcloud(
             (f"invalid point cloud: {exc}",),
         )
     if item.channel.source_kind is SourceKind.EXISTING_POINTCLOUD:
-        return ArtifactInspection(artifact, ArtifactState.VALID)
-    return validate_scientific_parameters(
-        artifact,
-        None if metadata.processing is None else metadata.processing.parameters,
-        pointcloud_parameters_for_work_item(item),
+        # The workflow does not know this external producer's input identities.
+        return ArtifactInspection(artifact, ArtifactState.NO_LINEAGE)
+    return validate_metadata_lineage(
+        artifact, metadata,
+        expected_parameters=pointcloud_parameters_for_work_item(item),
+        inputs={"segmentation_set": None},
     )
 
 

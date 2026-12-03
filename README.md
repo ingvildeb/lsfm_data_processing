@@ -13,6 +13,14 @@ inputs. The shared workflow resolves canonical work-item paths, applies output
 policies, classifies pending and complete subjects, formats read-only plans, and
 executes point-cloud extraction and deduplication with post-write validation.
 
+Version v0.8.0 uses SpatialSignal v0.3.0
+APIs to create new dataset IDs and compare optional direct-input references.
+Its cell-quantification extra pins that matching release. Old no-lineage
+datasets remain reusable without migration; external registration and
+segmentation producer IDs are deferred. See section 8 of the workflow contract.
+The [identity release handoff](docs/cell_quantification_identity_v0.8.0.md)
+records validation, publication order, and safe deployment.
+
 **Workflow 03 in v0.7.0** provides:
 `resolve_quantification_work_item`, `build_quantification_plan`,
 `summarize_quantification_plan`, and `apply_quantification_plan`. It consumes
@@ -38,7 +46,7 @@ For reproducible cell-quantification use, install the tagged package with its
 SpatialSignal-backed extra:
 
 ```powershell
-python -m pip install "lsfm-data-processing[cell-quantification] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.7.1"
+python -m pip install "lsfm-data-processing[cell-quantification] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.8.0"
 ```
 
 ## Registration setup
@@ -55,7 +63,7 @@ For reproducible registration use, install the tagged package with its registrat
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install "lsfm-data-processing[registration] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.7.1"
+python -m pip install "lsfm-data-processing[registration] @ git+https://github.com/ingvildeb/lsfm_data_processing.git@v0.8.0"
 ```
 
 For development from a local checkout, use an editable install instead:

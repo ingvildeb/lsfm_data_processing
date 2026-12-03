@@ -7,29 +7,21 @@ following the role of [the registration contract](registration_workflow_contract
 It defines ownership, inputs, outputs, validation, replacement, and recovery.
 Project READMEs describe how an operator runs the numbered scripts.
 
-As of 2026-12-01, workflow 01 is shared in `lsfm_data_processing v0.6.0`.
-SpatialSignal `v0.2.1` supports optional identity fields. Glia's ALDH fresh
-extraction/deduplication and restart check succeeded for LJS032; existing
-IEB0099 ALDH and EH0038 Sytox outputs also validated for reuse.
-The v0.7.0 release adds the shared workflow-03 implementation used by the Glia
-adapter. Section 10 specifies its behavior; v0.6.0 does not include these APIs.
-Automated acceptance tests, installed-wheel validation, and Glia operator
-validation are complete. Tagged-package deployment and Glia pin synchronization
-follow publication of the matching releases.
-Workflow 03 requires SpatialSignal v0.2.2's target-grid boundary fix: strict
-native validation is retained, while finite overflow after remapping can be
-reported or omitted from a destination map with explicit accounting.
-The accompanying raw-report writer clears an inherited source identity without
-generating a new ID. Full identity writing/adoption and other deferred writers
-remain outside this workflow-03 slice.
-
-Version 0.6.0 implements the workflow-01 hardening described below: staged
-publication/recovery, explicit downstream protection/archiving, stronger
-validation, and exact mask-inventory consumption. Local and HPC Glia callers
-use the same shared execution operations. Installed-wheel and operator
-validation are complete for workflow 01. SpatialSignal identity writing remains
-deferred; workflow 03 is implemented in v0.7.0. See
+As of 2026-12-03, the released baseline is `lsfm_data_processing v0.7.1`
+with SpatialSignal `v0.2.3`. Workflow 01 hardening was released in v0.6.0;
+workflow 03 was added in v0.7.0. Local and HPC Glia adapters use shared
+execution. Installed-wheel and Glia operator validation covered fresh ALDH
+extraction/deduplication and restart (LJS032), ALDH quantification and restart
+(IEB0099), and completed Sytox reuse (EH0038 and cohort plans). See
 [the workflow-03 release handoff](cell_quantification_workflow03_v0.7.0.md).
+
+The **v0.8.0 identity-writing release**, paired with SpatialSignal v0.3.0, adds fresh logical result
+IDs and optional direct references through SpatialSignal, plus shared checks
+of known IDs. Section 8 defines that behavior. Older SpatialSignal versions do
+not provide the new creation helper. See the
+[identity release handoff](cell_quantification_identity_v0.8.0.md) for validation
+and publication/deployment order. Historical adoption/migration and external producer IDs
+for registrations and segmentation sets remain separate follow-ups.
 
 ## Ownership boundaries
 
@@ -352,9 +344,9 @@ deduplicated objects: a different artifact, never artifact_id = A
 ```
 
 Copying or moving the same dataset preserves A. Creating objects from that
-dataset must not copy A onto the object metadata. Until automatic identity
-writing is implemented, a derived writer should leave the new artifact's ID
-absent rather than inherit its source ID.
+dataset must not copy A onto the object metadata. Version v0.8.0
+uses SpatialSignal's explicit creation helper; shared workflows do not allocate
+their own UUIDs or introduce another metadata schema.
 
 The following remain optional:
 
@@ -362,9 +354,34 @@ The following remain optional:
 - formal direct-input references;
 - IDs for external inputs such as a segmentation_set or registration.
 
-SpatialSignal v0.2.1 can read and round-trip these fields. Shared workflow-01
-adoption and automatic ID generation are deferred. Existing v0.1 sidecars
-remain usable as `no_lineage` without metadata migration or recomputation.
+SpatialSignal v0.2.1 and later can read and round-trip these fields. The
+v0.8.0/v0.3.0 pair writes fresh IDs for new logical outputs in workflows
+01/03. Existing v0.1 sidecars remain usable as `no_lineage` without metadata
+migration or recomputation. Generic loading/saving never assigns an ID.
+
+Direct-input checks supplement all existing structural and scientific checks:
+
+- `VALID`: own ID, required direct references, and scientific settings match.
+- `NO_LINEAGE`: valid files, but some required identity or setting is absent.
+  Available settings and verifiable references still have to match; reuse is allowed.
+- `STALE`: a recorded scientific setting or verifiable direct ID differs.
+- `INVALID`: malformed metadata or failed structural checks; repeated singular
+  workflow roles are invalid rather than silently overwritten.
+
+Workflow 01 objects require the `source_pointcloud` reference. Extraction's
+`segmentation_set` identity remains unavailable and optional. Workflow 03
+requires `source_objects` and `registration` for fully proven direct lineage;
+registration producer IDs remain deferred, so new reports/maps normally remain
+`NO_LINEAGE` while their known source-object relationship can still detect
+replacement. These states describe direct inputs, not all historical ancestors.
+
+Regional reports and maps reference the persisted consumed objects, not
+ephemeral remapped/transformed point datasets. The assigned-object table,
+summary, and sidecar share a report identity. Subject and reference maps are
+separate logical artifacts with separate identities. Completion markers,
+downstream protection, and explicit archiving remain necessary even with IDs:
+identity detects disagreement; it does not make partial multi-file writes safe
+or authorize replacement of downstream results.
 
 Scientific settings remain in `processing.parameters`. Historical timestamp
 signatures are inert metadata: do not compare them for reuse, re-sign transferred
